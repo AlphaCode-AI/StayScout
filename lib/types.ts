@@ -74,6 +74,7 @@ export interface Row {
   place?: { name: string; phone?: string; url: string; renamed: boolean }; // 카카오맵의 지금 정보
   google?: { website?: string; rating?: number; reviews?: number; phone?: string; mapsUrl?: string }; // 구글에 등록된 정보 (펜션)
   naver?: { link?: string; linkKind?: string; phone?: string };
+  score?: number; // 순위 점수 (실제 이동 시간을 받은 뒤 화면에서 다시 줄 세울 때 써요)
   route?: { minutes: number; km: number; departure?: string; over?: boolean }; // 카카오내비 실제 이동 시간 (상위 10곳, 뒤에 채워요)
   pending?: boolean; // 링크·평점·카카오맵 정보를 아직 찾는 중 (화면이 /api/enrich로 뒤에 채워요) // 네이버 지역 검색에 등록된 링크 (구글에 홈페이지가 없을 때)
 }
@@ -98,6 +99,7 @@ export interface DetailCard {
   links: { label: string; url: string }[];
   image?: string;
   images?: string[]; // 사진 여러 장 (공공데이터 캠핑장 사진 목록)
+  searchLinks?: { label: string; url: string }[]; // 예약처 바로가기 (각 사이트에서 이 숙소 이름으로 검색한 페이지. 올라와 있는지는 확인하지 않아요)
   imageCredit?: { source: string; authors: { name: string; uri?: string }[] }; // 외부 사진 출처 (구글 사진은 올린 사람을 꼭 보여 줘야 해요)
 }
 

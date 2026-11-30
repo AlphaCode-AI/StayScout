@@ -4,10 +4,10 @@ import { EXAMPLES, PENSION_EXAMPLES } from './examples';
 import { nameCore, normName } from './names';
 import { kakaoExtras, placeNow } from './kakao';
 import { googlePhotoUrls, googlePlace } from './google';
-import { ogImage } from './ogimage';
+import { homepageName, ogImage } from './ogimage';
 import { driveRoute } from './route';
 import { naverPlace } from './naver';
-import { linkAlive, naverSearch, phoneLooksValid, toUrl } from './links';
+import { bookingSearchLinks, linkAlive, naverSearch, phoneLooksValid, toUrl } from './links';
 import { applyPlaces, interpret } from './interpret';
 import { normalizeCategory, parse } from './parse';
 import { applyProfile, type Profile } from './profile';
@@ -423,7 +423,20 @@ export async function detailWithPlace(state: AgentState, index: number) {
     facts.push({ label: '카카오맵', value: '같은 위치에 등록된 장소를 찾지 못했어요' });
     if (dead.length) notes.push('카카오맵에도 등록돼 있지 않아서, 네이버 검색으로 지금 연락처를 찾아보는 게 좋겠어요.');
   }
-  d.detail.links.push({ label: '네이버에서 검색', url: naverSearch(`${camp.facltNm} ${camp.sigunguNm}`) });
+  // 펜션은 카카오맵 대조를 안 해서, 홈페이지가 밝힌 이름과 다르면 이름이 바뀌었을 수 있다고 알려 줘요 (예: 여기바다A → 시선스테이)
+  if (camp.kind === 'pension') {
+    const home = d.detail.links.find((l) => /홈페이지/.test(l.label) && !/열리지 않음/.test(l.label))?.url;
+    const now = await homepageName(toUrl(home), camp.facltNm);
+    if (now) {
+      facts.push({ label: '홈페이지 이름', value: `${now} (지금은 이 이름으로 운영 중일 수 있어요)` });
+      notes.push(`홈페이지에는 '${now}'(으)로 나와요. 이름이 바뀌었을 수 있으니 예약할 때 확인해 주세요.`);
+    }
+  }
+  // 확인된 링크(홈페이지·예약·지도)와 "다른 곳에서도 찾아보기"(검색 결과로 연결)를 나눠서 보여 줘요
+  d.detail.searchLinks = [
+    ...bookingSearchLinks(camp.facltNm, camp.sigunguNm, camp.kind === 'pension' ? 'pension' : 'camp'),
+    { label: '네이버 검색', url: naverSearch(`${camp.facltNm} ${camp.sigunguNm}`) },
+  ];
   if (notes.length) d.text += ' ' + notes.join(' ');
   if (f.asOf) facts.push({ label: '정보 기준', value: `${f.asOf} 갱신된 공공 정보${f.stale ? ' · 1년 넘게 갱신 안 됨, 예약처가 바뀌었을 수 있어요' : ''}` });
   if (p) {
@@ -652,7 +665,8 @@ export function searchOf(state: AgentState) {
   const hasPower = state.conds.some((c) => c.key.startsWith('power'));
   for (const c of state.conds) if (!(hasPower && c.key === 'sbrs:전기')) columns.push({ key: c.key, label: c.label, kind: c.kind, must: c.must, fromProfile: c.fromProfile && !c.must });
 
-  const rows: Row[] = ranked.map(({ c }, i) => ({
+  const rows: Row[] = ranked.map(({ c, s: sc }, i) => ({
+    score: Math.round(sc * 100) / 100,
     id: c.contentId,
     rank: i + 1,
     name: c.facltNm,

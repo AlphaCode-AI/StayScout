@@ -65,4 +65,24 @@ export function phoneLooksValid(tel?: string) {
   return d.length >= 9 && d.length <= 11;
 }
 
+/**
+ * 예약처 바로가기: 각 예약 사이트에서 숙소 이름으로 검색한 페이지 (크롬에서 주소 형식을 확인했어요, 11/30).
+ * 그 사이트에 올라와 있는지는 확인하지 않아요. 사이트를 대신 검색해 읽는 건 약관·봇 차단 문제라 하지 않고, 사용자가 직접 열어 봐요.
+ */
+export function bookingSearchLinks(name: string, sigungu: string, kind: 'camp' | 'pension' | undefined) {
+  const area = (sigungu || '').replace(/(시|군|구)$/, '');
+  const q = encodeURIComponent(`${name} ${area}`.trim());
+  const n = encodeURIComponent(name);
+  const naverMap = { label: '네이버 지도', url: `https://map.naver.com/p/search/${q}` };
+  const nol = { label: '야놀자(NOL)', url: `https://nol.yanolja.com/discovery/list/search?q=${q}` };
+  if (kind === 'pension')
+    return [nol, { label: '여기어때', url: `https://www.yeogi.com/domestic-accommodations?keyword=${q}` }, naverMap];
+  return [
+    { label: '캠핏', url: `https://camfit.co.kr/search/result?keyword=${n}` },
+    { label: '땡큐캠핑', url: `https://m.thankqcamping.com/resv/list.hbb?ser_keyword=${n}` },
+    nol,
+    naverMap,
+  ];
+}
+
 export const naverSearch = (q: string) => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;

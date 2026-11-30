@@ -699,6 +699,19 @@ export function DetailView({ d, onAsk }: { d: Detail; onAsk?: (t: string) => voi
             </a>
           ))}
         </div>
+        {d.searchLinks && d.searchLinks.length > 0 && (
+          <div className="mt-3 border-t border-stone-100 pt-3">
+            <p className="text-xs font-medium text-stone-600">다른 곳에서도 찾아보기</p>
+            <p className="mt-0.5 text-[11px] text-stone-400">이 숙소 이름으로 검색한 페이지가 새 탭으로 열려요. 그 사이트에 올라와 있는지는 확인하지 않았어요.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {d.searchLinks.map((l) => (
+                <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="rounded-md border border-stone-300 px-3 py-1.5 text-xs font-medium text-stone-700 hover:border-brand-500 hover:text-brand-700">
+                  {l.label} ↗
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

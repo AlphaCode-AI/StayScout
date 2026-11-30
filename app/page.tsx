@@ -155,6 +155,22 @@ function HistoryPanel({
   );
 }
 
+/**
+ * 실제 이동 시간(길찾기)을 받은 뒤의 순서. 서버 점수에서 거리 몫(최대 3점, 1시간에 1점)을
+ * 직선거리 추정 대신 실제 시간으로 바꿔 다시 줄 세우고, 이동 시간 조건을 넘는 곳은 맨 아래로 보내요.
+ */
+function reorderByRoute(rows: Row[]): string[] {
+  const adj = (r: Row) => {
+    if (r.score === undefined) return 0;
+    if (!r.route || r.minutes === undefined) return r.score;
+    return r.score + Math.min(3, r.minutes / 60) - Math.min(3, r.route.minutes / 60);
+  };
+  const idx = new Map(rows.map((r, i) => [r.id, i]));
+  return [...rows]
+    .sort((a, b) => Number(!!a.route?.over) - Number(!!b.route?.over) || adj(b) - adj(a) || idx.get(a.id)! - idx.get(b.id)!)
+    .map((r) => r.id);
+}
+
 export default function Home() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [state, setState] = useState<AgentState>(EMPTY);
@@ -294,21 +310,28 @@ export default function Home() {
           if (!g) return { ...r, pending: false };
           return { ...r, pending: false, place: g.place ?? r.place, google: g.google, naver: g.naver, route: g.route, reserve: { ...r.reserve, ...g.reserve, mode: g.reserve.mode || r.reserve.mode } };
         });
-        // 길찾기로 재 보니 이동 시간 조건을 넘는 곳은 아래로 내리고 번호를 다시 매겨요 ("N번 자세히 보기"와 맞게 상태의 순서도 바꿔요)
+        // 실제 이동 시간을 받았으면 순위를 다시 매겨요: 점수의 거리 몫을 추정 시간에서 실제 시간으로 바꾸고,
+        // 이동 시간 조건을 넘는 곳은 맨 아래로 ("N번 자세히 보기"와 맞게 상태의 순서도 바꿔요)
+        const order = reorderByRoute(rows2);
         const over = rows2.filter((r) => r.route?.over);
-        if (!over.length) return { ...x, reply: { ...x.reply, rows: rows2 } };
-        rows2 = [...rows2.filter((r) => !r.route?.over), ...over].map((r, i) => ({ ...r, rank: i + 1 }));
+        if (order.join() === rows2.map((r) => r.id).join()) return { ...x, reply: { ...x.reply, rows: rows2 } };
+        const byRow = new Map(rows2.map((r) => [r.id, r]));
+        rows2 = order.map((id, i) => ({ ...byRow.get(id)!, rank: i + 1 }));
         const lastIds = [...rows2.map((r) => r.id), ...(x.reply.state.lastIds ?? []).slice(rows2.length)];
         const fmt = (n: number) => (n >= 60 ? `${Math.floor(n / 60)}시간${n % 60 ? ` ${n % 60}분` : ''}` : `${n}분`);
-        const note = `실제 길찾기로 재 보니 ${over.length}곳은 ${fmt(x.reply.state.maxMinutes ?? 0)}보다 오래 걸려서 아래로 내렸어요.`;
+        const firstChanged = rows2[0]?.id !== x.reply.rows[0]?.id;
+        const top = rows2[0];
+        const now1 = firstChanged && top ? ` 그래서 지금 1위는 ${top.name}${top.route ? `(${fmt(top.route.minutes)})` : ''}예요.` : '';
+        const note = over.length
+          ? `실제 길찾기로 재 보니 ${over.length}곳은 ${fmt(x.reply.state.maxMinutes ?? 0)}보다 오래 걸려서 아래로 내렸어요.${now1}`
+          : `실제 길찾기로 잰 이동 시간에 맞춰 순위를 다시 매겼어요.${now1}`;
         return { ...x, reply: { ...x.reply, rows: rows2, text: `${x.reply.text}\n${note}`, state: { ...x.reply.state, lastIds } } };
       }),
     );
     // 지금 대화 상태가 이 결과라면 번호 순서도 같이 바꿔요 (위와 같은 규칙으로 계산)
     const from = rows.map((r) => r.id);
-    const overIds = new Set(got.filter((g) => g.route?.over).map((g) => g.id));
-    if (overIds.size) {
-      const head = [...from.filter((id) => !overIds.has(id)), ...from.filter((id) => overIds.has(id))];
+    const head = reorderByRoute(rows.map((r) => ({ ...r, route: byId.get(r.id)?.route ?? r.route })));
+    if (head.join() !== from.join()) {
       setState((s) => (s.lastIds && from.every((id, i) => s.lastIds![i] === id) ? { ...s, lastIds: [...head, ...s.lastIds.slice(head.length)] } : s));
     }
   };
