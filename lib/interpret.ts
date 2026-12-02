@@ -128,6 +128,12 @@ function toConds(list: NonNullable<LlmResult['conditions']>): Cond[] {
       continue;
     }
     if (key === 'judge' || !VALID.test(key)) {
+      // 얼리 체크인·레이트 체크아웃은 이름을 맞추고 필수로 둬요. 소개글에 적힌 곳만 "추정"이라서, 필수여야 "조건에 맞는 곳" 수가 실제 근거 있는 곳만 세어져요
+      const io = /얼리|일찍|조기\s*입실|빠른\s*(입실|체크인)/.test(label) ? '얼리 체크인' : /레이트|늦은\s*(퇴실|체크아웃)|늦게\s*(퇴실|체크아웃)|퇴실\s*연장/.test(label) ? '레이트 체크아웃' : null;
+      if (io) {
+        push({ key: `judge:${io}`, label: io, kind: 'judge', must: true });
+        continue;
+      }
       const r = ruleFor(label);
       push(r ? { ...r, must: c.must } : { key: `judge:${label}`, label, kind: 'judge', must: c.must });
       continue;

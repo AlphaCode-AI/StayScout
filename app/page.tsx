@@ -50,8 +50,8 @@ function AgentMessage({
 
         {reply.rows && reply.rows.length > 0 && reply.columns && (
           <button onClick={onOpenResult} className={`group flex max-w-full flex-wrap items-center gap-x-1.5 text-left text-sm ${resultActive ? 'text-brand-800' : 'text-brand-700'} hover:underline`}>
-            <span className="whitespace-nowrap font-semibold">추천 후보 {reply.rows.length}곳</span>
-            {top && <span className="min-w-0 truncate text-stone-500">· 1위 {top.name}</span>}
+            <span className="whitespace-nowrap font-semibold">{reply.page ? `추천 후보 ${reply.rows[0].rank}~${reply.rows[reply.rows.length - 1].rank}위` : `추천 후보 ${reply.rows.length}곳`}</span>
+            {top && <span className="min-w-0 truncate text-stone-500">· {top.rank}위 {top.name}</span>}
             <span className="whitespace-nowrap">{resultActive ? '(오른쪽에 보는 중)' : '보기 →'}</span>
           </button>
         )}
@@ -316,12 +316,15 @@ export default function Home() {
         const over = rows2.filter((r) => r.route?.over);
         if (order.join() === rows2.map((r) => r.id).join()) return { ...x, reply: { ...x.reply, rows: rows2 } };
         const byRow = new Map(rows2.map((r) => [r.id, r]));
-        rows2 = order.map((id, i) => ({ ...byRow.get(id)!, rank: i + 1 }));
-        const lastIds = [...rows2.map((r) => r.id), ...(x.reply.state.lastIds ?? []).slice(rows2.length)];
+        // 11~20위 같은 다음 묶음이면 번호를 그 묶음 안에서만 다시 매겨요
+        const base = (x.reply.rows[0]?.rank ?? 1) - 1;
+        rows2 = order.map((id, i) => ({ ...byRow.get(id)!, rank: base + i + 1 }));
+        const prevL = x.reply.state.lastIds ?? [];
+        const lastIds = [...prevL.slice(0, base), ...rows2.map((r) => r.id), ...prevL.slice(base + rows2.length)];
         const fmt = (n: number) => (n >= 60 ? `${Math.floor(n / 60)}시간${n % 60 ? ` ${n % 60}분` : ''}` : `${n}분`);
         const firstChanged = rows2[0]?.id !== x.reply.rows[0]?.id;
         const top = rows2[0];
-        const now1 = firstChanged && top ? ` 그래서 지금 1위는 ${top.name}${top.route ? `(${fmt(top.route.minutes)})` : ''}예요.` : '';
+        const now1 = firstChanged && top ? ` 그래서 지금 ${base + 1}위는 ${top.name}${top.route ? `(${fmt(top.route.minutes)})` : ''}예요.` : '';
         const note = over.length
           ? `실제 길찾기로 재 보니 ${over.length}곳은 ${fmt(x.reply.state.maxMinutes ?? 0)}보다 오래 걸려서 아래로 내렸어요.${now1}`
           : `실제 길찾기로 잰 이동 시간에 맞춰 순위를 다시 매겼어요.${now1}`;
@@ -332,7 +335,8 @@ export default function Home() {
     const from = rows.map((r) => r.id);
     const head = reorderByRoute(rows.map((r) => ({ ...r, route: byId.get(r.id)?.route ?? r.route })));
     if (head.join() !== from.join()) {
-      setState((s) => (s.lastIds && from.every((id, i) => s.lastIds![i] === id) ? { ...s, lastIds: [...head, ...s.lastIds.slice(head.length)] } : s));
+      const base = (rows[0]?.rank ?? 1) - 1;
+      setState((s) => (s.lastIds && from.every((id, i) => s.lastIds![base + i] === id) ? { ...s, lastIds: [...s.lastIds.slice(0, base), ...head, ...s.lastIds.slice(base + head.length)] } : s));
     }
   };
 
@@ -488,10 +492,24 @@ export default function Home() {
   const agentMsgs = msgs.filter((m): m is AgentMsg => m.role === 'agent');
   const results = agentMsgs.filter((m) => m.reply.rows?.length && m.reply.columns);
   const curResult = results.find((m) => m.id === view.resultId) ?? results[results.length - 1];
+  // 순위 변화는 첫 묶음(1~10위)끼리만 비교해요. "다음 10곳"으로 받은 묶음은 비교할 앞 결과가 없어요
   const prevOf = (id?: number) => {
     const i = results.findIndex((m) => m.id === id);
-    return i > 0 ? results[i - 1].reply : undefined;
+    if (i < 0 || results[i].reply.page) return undefined;
+    for (let j = i - 1; j >= 0; j--) if (!results[j].reply.page) return results[j].reply;
+    return undefined;
   };
+  // 같은 검색의 결과 묶음(1~10위, 11~20위…): "다음 10곳"으로 받은 답은 바로 앞 묶음에 이어 붙여 탭으로 보여 줘요
+  const pagesOf = (id?: number) => {
+    const i = results.findIndex((m) => m.id === id);
+    if (i < 0) return [];
+    let s = i;
+    while (s > 0 && results[s].reply.page) s--;
+    let e = i;
+    while (e + 1 < results.length && results[e + 1].reply.page) e++;
+    return results.slice(s, e + 1);
+  };
+  const resultPages = pagesOf(curResult?.id);
   // 이 대화에서 상세 보기한 숙소들: 같은 숙소는 가장 최근 것만, 닫은 탭은 빼요
   const detailMsgs = agentMsgs.filter((m) => m.reply.detail);
   const details = detailMsgs.filter(
@@ -513,6 +531,12 @@ export default function Home() {
     <ResultPanel
       result={curResult?.reply}
       prev={prevOf(curResult?.id)}
+      pageTabs={
+        resultPages.length > 1
+          ? resultPages.map((m) => ({ id: m.id, label: `${m.reply.rows![0].rank}~${m.reply.rows![m.reply.rows!.length - 1].rank}`, active: m.id === curResult?.id }))
+          : undefined
+      }
+      onPickPage={(id) => setView((v) => ({ ...v, resultId: id, tab: 'results' }))}
       detail={curDetail?.reply}
       detailTabs={details.map((m) => ({ id: m.id, name: m.reply.detail!.name }))}
       onPickDetail={(id) => setView((v) => ({ ...v, detailId: id, tab: 'detail' }))}

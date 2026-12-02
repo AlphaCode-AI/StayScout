@@ -22,7 +22,7 @@ import {
   searchOf,
   regions,
 } from './agent';
-import { campById, estimateMinutes, evalCond, loadCamps, originCoords, type Camp } from './data';
+import { campById, checkInOut, estimateMinutes, evalCond, loadCamps, originCoords, type Camp } from './data';
 import { driveRoute } from './route';
 import { nameCore } from './names';
 import { applyPlaces, mergeDelta } from './interpret';
@@ -193,6 +193,7 @@ ${JSON.stringify(current)}
 - 몇 곳 찾았는지는 반드시 조건에_맞는_곳 숫자로 말해. 후보_전체_확인필요_포함은 확인 못 한 곳이 섞인 수라서 "조건에 맞는 N곳"이라고 쓰면 안 돼. 두 수가 다르면 "후보 N곳 중 M곳이 조건에 맞아요"처럼 둘 다 말해. 1위는 반드시 top5의 rank 1이야.
 - top5의 유형에 "텐트 사이트 없음"이 있으면 그곳은 카라반·글램핑 객실만 있는 곳이야. 소개할 때 "텐트는 못 치고 카라반(글램핑) 숙박만 되는 곳"이라고 분명히 말해.
 - finish의 message는 채팅에 그대로 보이는 글이야. 3문장 이내로 짧게: 몇 곳 찾았는지, 1위와 고른 이유, 꼭 알아야 할 주의점 하나. 결과 표는 화면 오른쪽에 따로 보이니까 2위 이하를 나열하거나 표 내용을 반복하지 마.
+- 입실·퇴실 시간, 얼리 체크인, 레이트 체크아웃을 물으면: 특정 숙소면 get_camp나 check_camp 결과의 입퇴실로 답해. 소개글에 시간이 있으면 그 시간을 그대로 말하고, 얼리 체크인·레이트 체크아웃이 되는지는 숙소에 물어봐야 한다고만 해(청소·예약 상황 같은 이유를 지어 붙이지 마). 입퇴실이 "공공데이터에 없음"이면 "입퇴실 시간과 얼리 체크인은 공공데이터에 없어서 숙소에 물어봐야 해요"처럼 한 문장으로 말해. 검색과 같이 물었으면 검색 결과를 말한 뒤 이 한 문장만 덧붙이고, 숙소 이름을 나열하지 마. "얼리 체크인 되는 곳"처럼 조건으로 찾으면 judge 조건(label "얼리 체크인" 또는 "레이트 체크아웃")으로 넣어. 그때 조건에_맞는_곳은 소개글에 얼리 체크인·퇴실 연장 이야기가 적힌 곳뿐이라 아주 적어. "얼리 체크인 조건으로 N곳"처럼 후보 전체 수를 말하지 말고, 소개글에 적힌 곳이 몇 곳인지와 나머지는 숙소에 물어봐야 한다는 걸 말해. 어느 쪽이든 suggestions 맨 앞에 "N번 숙소에 문의 메시지 써 줘"를 넣어(문의 메시지에 얼리 체크인 질문이 들어가). 시간이나 가능 여부를 짐작해서 말하지 마.
 - finish의 suggestions 예: "1번 자세히 보기", "2번 숙소에 문의 메시지 써 줘", "온라인 예약 되는 곳만", 조건 완화 문구(도구가 준 label 그대로).
 
 [update_conditions의 조건 key 목록]
@@ -466,7 +467,7 @@ export async function runAgentLoop(text: string, prev: AgentState, places?: Plac
             const d = rank > 0 ? await detailWithPlace(state, rank) : await detailWithPlace({ ...state, lastIds: [camp.contentId] }, 1);
             detail = d ? { text: rank > 0 ? d.text : d.text.replace(/^1번 /, ''), detail: d.detail } : null;
             focus = camp.contentId;
-            result = d ? { name: d.detail.name, 주소: camp.addr1, 지역: `${camp.doNm} ${camp.sigunguNm}`, facts: d.detail.facts, 조건_판정: verdictsFor(camp, state), links: d.detail.links.map((l) => l.label), 안내: d.text } : { error: '상세를 만들지 못했어요.' };
+            result = d ? { name: d.detail.name, 입퇴실: checkInOut(camp) ?? '공공데이터에 없음 (숙소에 문의)', 주소: camp.addr1, 지역: `${camp.doNm} ${camp.sigunguNm}`, facts: d.detail.facts, 조건_판정: verdictsFor(camp, state), links: d.detail.links.map((l) => l.label), 안내: d.text } : { error: '상세를 만들지 못했어요.' };
           } else {
             result = r;
             if ('비슷한_이름' in r || ('error' in r && /이름/.test(r.error))) nameMissed = true;
@@ -480,7 +481,7 @@ export async function runAgentLoop(text: string, prev: AgentState, places?: Plac
             const asked = (Array.isArray(args.conditions) ? args.conditions : []).map(String).join(', ');
             checked = true;
             focus = r.camp.contentId;
-            result = { name: r.camp.facltNm, 전화: r.camp.tel || undefined, 판정: checkConds(r.camp, asked, state) };
+            result = { name: r.camp.facltNm, 전화: r.camp.tel || undefined, 입퇴실: checkInOut(r.camp) ?? '공공데이터에 없음 (숙소에 문의)', 판정: checkConds(r.camp, asked, state) };
           } else {
             result = r;
             if ('비슷한_이름' in r || ('error' in r && /이름/.test(r.error))) nameMissed = true;
@@ -612,7 +613,8 @@ export async function runAgentLoop(text: string, prev: AgentState, places?: Plac
         availability: avail?.availability,
         detail: detail?.detail,
         extras,
-        chips: suggestions.length ? suggestions : relax.length ? relax.slice(0, 3).map((r) => r.label) : chipsFor(state, search.rows, relax.length),
+        hasMore: search.hasMore,
+        chips: suggestions.length ? suggestions : relax.length ? relax.slice(0, 3).map((r) => r.label) : chipsFor(state, search.rows, relax.length, search.hasMore),
         engine: 'agent',
         trace,
       };

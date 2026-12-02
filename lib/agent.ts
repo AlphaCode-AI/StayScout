@@ -1,4 +1,4 @@
-import { CATEGORY_LABEL, SLOT_LABEL, ORIGINS, PROVINCES, campById, categoryOf, estimateMinutes, evalCond, loadCamps, licenseClosed, loadPetInfo, maxPeople, minPrice, noKidsQuote, originCoords, siteMix, type Camp } from './data';
+import { CATEGORY_LABEL, SLOT_LABEL, ORIGINS, PROVINCES, campById, categoryOf, checkInOut, estimateMinutes, evalCond, loadCamps, licenseClosed, loadPetInfo, maxPeople, minPrice, noKidsQuote, originCoords, siteMix, type Camp } from './data';
 import { canCheckLive, checkAvailability, type Availability } from './availability';
 import { EXAMPLES, PENSION_EXAMPLES } from './examples';
 import { nameCore, normName } from './names';
@@ -162,11 +162,32 @@ export function score(c: Camp, s: AgentState, minutes?: number) {
 
 /** 결과 중 빈자리 자동 확인이 되는 곳만 한꺼번에 확인하는 버튼 문구 */
 export const LIVE_ALL = '빈자리 확인 가능한 곳만 확인해 줘';
+/** 시·도 이름을 짧게: 충청북도 → 충북, 강원특별자치도 → 강원, 서울특별시 → 서울 */
+function shortDo(name: string) {
+  const m = /^(충청|전라|경상)(북|남)/.exec(name);
+  if (m) return `${m[1][0]}${m[2]}`;
+  if (/^전북/.test(name)) return '전북';
+  return name.replace(/(특별자치도|특별자치시|특별시|광역시|도)$/, '');
+}
+
+/** 얼리 체크인·레이트 체크아웃을 물었으면 문의 메시지에 넣을 질문으로 바꿔요 */
+function checkInOutAsks(text: string) {
+  const out: string[] = [];
+  if (/얼리\s*체크인|빠른\s*체크인|일찍\s*(입실|체크인|들어)|조기\s*입실|입실\s*(전|일찍)/.test(text)) out.push('얼리 체크인(정해진 시간보다 일찍 입실) 가능 여부');
+  if (/레이트\s*체크아웃|늦은\s*(체크아웃|퇴실)|늦게\s*(퇴실|체크아웃|나가)|퇴실\s*(연장|늦게)/.test(text)) out.push('레이트 체크아웃(정해진 시간보다 늦게 퇴실) 가능 여부');
+  return out;
+}
+
+/** 같은 조건으로 다음 순위 10곳을 보여 달라는 버튼 문구 */
+export const MORE = '다음 10곳 더 보기';
+const MORE_RE = /다음\s*(10|열)\s*(곳|개)|더\s*(보여|보기|볼래)|다른\s*순위|다음\s*순위|\d+\s*위\s*(부터|이후|밑|아래)/;
 const LIVE_ALL_RE = /빈자리\s*(자동\s*)?(확인|조회)\s*(가능한|되는|할 수 있는)\s*곳/;
 
 /** 지금 결과에서 빈자리 자동 확인이 되는 숙소 번호들 */
 function liveRanks(state: AgentState) {
+  const from = (state.page ?? 0) * 10;
   return (state.lastIds ?? []).map((_, i) => i + 1).filter((n) => {
+    if (n <= from) return false;
     const c = campByRank(state, n);
     return c && canCheckLive(c);
   });
@@ -217,11 +238,12 @@ async function liveAll(state: AgentState): Promise<AgentReply> {
   };
 }
 
-function chipsFor(s: AgentState, rows: Row[], relaxCount: number): string[] {
+function chipsFor(s: AgentState, rows: Row[], relaxCount: number, more = false): string[] {
   const chips: string[] = [];
   const live = rows.filter((r) => r.liveCheck);
   if (live.length) chips.push(LIVE_ALL);
-  if (rows.length) chips.push('1번 자세히 보기');
+  if (more) chips.push(MORE);
+  if (rows.length) chips.push(`${rows[0].rank}번 자세히 보기`);
   const unknownRow = rows.find((r) => Object.values(r.cells).some((c) => c.v === 'unknown'));
   if (unknownRow) chips.push(`${unknownRow.rank}번 숙소에 문의 메시지 써 줘`);
   if (!s.conds.some((c) => c.key === 'online')) chips.push('온라인 예약 되는 곳만');
@@ -569,6 +591,7 @@ export function draftOf(state: AgentState, index: number) {
   if (!camp) return null;
   const unknowns = state.conds.filter((c) => evalCond(c.key, camp, state.petSize, typesOf(state)).v === 'unknown').map((c) => c.label);
   if (state.pet && evalCond('pet', camp, state.petSize, typesOf(state)).v === 'unknown') unknowns.push('반려견 크기 제한');
+  for (const a of state.extraAsks ?? []) if (!unknowns.includes(a)) unknowns.push(a);
   const asks = unknowns.length ? unknowns : ['예약 가능 여부'];
   const who = [state.dateLabel, state.people ? `${state.people}명` : '', state.pet ? '반려견 1마리 동반' : ''].filter(Boolean).join(', ');
   const line = (a: string) =>
@@ -651,13 +674,18 @@ function minutesFor(state: AgentState) {
   return minutes;
 }
 
-/** 현재 조건으로 탐색해서 단계별 수, 결과 표, 상위 10곳을 만들어요. state.lastIds를 갱신해요. */
-export function searchOf(state: AgentState) {
+/**
+ * 현재 조건으로 탐색해서 단계별 수, 결과 표, 상위 10곳을 만들어요. state.lastIds를 갱신해요.
+ * more면 같은 조건의 다음 10곳(state.page 묶음)을 만들고, 아니면 1위부터 다시 시작해요.
+ */
+export function searchOf(state: AgentState, more = false) {
   const { camps } = loadCamps();
   const minutes = minutesFor(state);
   const { pool, stages, sets } = pipeline(camps, { state, minutes });
   const all = pool.map((c) => ({ c, s: score(c, state, minutes.get(c.contentId)) })).sort((a, b) => b.s - a.s);
-  const ranked = all.slice(0, 10);
+  if (!more) state.page = 0;
+  const offset = (state.page ?? 0) * 10;
+  const ranked = all.slice(offset, offset + 10);
   const prevIds = state.lastIds ?? [];
 
   const columns: Column[] = [];
@@ -668,9 +696,9 @@ export function searchOf(state: AgentState) {
   const rows: Row[] = ranked.map(({ c, s: sc }, i) => ({
     score: Math.round(sc * 100) / 100,
     id: c.contentId,
-    rank: i + 1,
+    rank: offset + i + 1,
     name: c.facltNm,
-    area: `${c.doNm.replace(/(특별자치도|특별시|광역시|도)$/, '')} ${c.sigunguNm}`,
+    area: `${shortDo(c.doNm)} ${c.sigunguNm}`,
     type: siteMix(c).label,
     minutes: minutes.get(c.contentId),
     inRegion: state.regions.length ? inRegion(c, state.regions) : false,
@@ -681,12 +709,14 @@ export function searchOf(state: AgentState) {
     ...freshness(c),
     image: c.firstImageUrl || undefined,
   }));
-  state.lastIds = rows.map((r) => r.id);
+  // 앞 묶음 번호(1~10번)도 그대로 쓸 수 있게 1위부터 이어서 담아요. 앞 묶음은 길찾기로 순서가 바뀌었을 수 있어서 직전 상태를 써요
+  const head = offset ? (prevIds.length >= offset ? prevIds.slice(0, offset) : all.slice(0, offset).map((x) => x.c.contentId)) : [];
+  state.lastIds = [...head, ...rows.map((r) => r.id)];
   const unknownCount = rows.filter((r) => Object.values(r.cells).some((c) => c.v === 'unknown')).length;
 
   // 이전 결과(상위 10곳)에 있었는데 이번에 빠진 곳과 그 이유
   const now = new Set(state.lastIds);
-  const dropped: Dropped[] = prevIds
+  const dropped: Dropped[] = (more ? [] : prevIds)
     .filter((id) => !now.has(id))
     .map((id) => {
       const c = campById(id);
@@ -706,7 +736,7 @@ export function searchOf(state: AgentState) {
   // 필수 조건이 모두 확인됐거나 근거로 추정되는 곳 (나머지는 "확인 필요"가 섞인 후보)
   const musts = [...(state.pet ? ['pet'] : []), ...state.conds.filter((x) => x.must).map((x) => x.key)];
   const mustOk = pool.filter((c) => musts.every((k) => evalCond(k, c, state.petSize, typesOf(state)).v !== 'unknown')).length;
-  return { total: pool.length, stages, columns, rows, unknownCount, dropped, mustOk };
+  return { total: pool.length, stages, columns, rows, unknownCount, dropped, mustOk, hasMore: all.length > offset + 10 };
 }
 
 /** 고캠핑에 없는 같은 지역 캠핑장 (카카오 장소 검색) */
@@ -747,10 +777,17 @@ export function relaxOf(state: AgentState): Relax[] {
 export function estimateNote(state: AgentState, rows: Row[], text: string) {
   const judged = state.conds.filter((c) => c.kind === 'judge' && rows.some((r) => r.cells[c.key]?.v === 'likely'));
   if (!judged.length || text.includes('추정')) return text;
-  const names = judged.map((c) => c.label).join('·');
-  const last = names.charCodeAt(names.length - 1);
-  const josa = last >= 0xac00 && last <= 0xd7a3 && (last - 0xac00) % 28 ? '은' : '는';
-  return `${text}\n${names}${josa} ${state.category === 'pension' ? '객실 수와 소개글' : '사이트 정보와 소개글'}로 추정했어요.`;
+  // 얼리 체크인·레이트 체크아웃은 소개글 문구로만 판단해요. 나머지는 사이트 정보(펜션은 객실 수)도 같이 봐요
+  const intro = judged.filter((c) => /얼리|레이트/.test(c.label));
+  const rest = judged.filter((c) => !intro.includes(c));
+  const line = (cs: typeof judged, basis: string) => {
+    if (!cs.length) return '';
+    const names = cs.map((c) => c.label).join('·');
+    const last = names.charCodeAt(names.length - 1);
+    const josa = last >= 0xac00 && last <= 0xd7a3 && (last - 0xac00) % 28 ? '은' : '는';
+    return `\n${names}${josa} ${basis}로 추정했어요.`;
+  };
+  return `${text}${line(rest, state.category === 'pension' ? '객실 수와 소개글' : '사이트 정보와 소개글')}${line(intro, '소개글')}`;
 }
 
 export function resultText(total: number, shown: number, unknownCount: number, mustOk = total) {
@@ -777,7 +814,28 @@ export async function runAgent(text: string, prevIn: AgentState, places?: Places
   const guess = prevIn.category ?? (!prevIn.conds.length && /펜션|독채|풀빌라|민박/.test(text) ? 'pension' : undefined);
   // 빈자리를 확인해 달라는 말이 있으면 확인 가능한 곳을 순위에서 앞에 두라고 표시해요 (이어지는 날짜 변경에도 유지)
   const wantLive = prevIn.wantLive || (/빈자리|남은\s*자리|잔여|자리\s*(있|남)/.test(text) && /확인|있는지|있어|있나|있을까|남았|남아|볼\s*수|되나|돼\?/.test(text)) || undefined;
-  const reply = await runAgentInner(text, applyProfile({ ...prevIn, category: guess, wantLive }, profile), places);
+  // 얼리 체크인·레이트 체크아웃은 공공데이터에 없어서 숙소에 물어봐야 해요 → 문의 메시지에 넣을 질문으로 기억해요
+  const io = checkInOutAsks(text);
+  const extraAsks = io.length ? [...new Set([...(prevIn.extraAsks ?? []), ...io])] : prevIn.extraAsks;
+  const reply = await runAgentInner(text, applyProfile({ ...prevIn, category: guess, wantLive, extraAsks }, profile), places);
+  if (io.length) {
+    reply.state = { ...reply.state, extraAsks };
+    // 몇 번 숙소 이야기인지: 상세를 봤으면 그곳, 결과면 1위
+    const ids = reply.state.lastIds ?? [];
+    const at = reply.detail ? ids.indexOf(reply.detail.id) + 1 : reply.rows?.length ? reply.rows[0].rank : 0;
+    // 기본 파이프라인 답이나 에이전트가 빠뜨린 경우에도 한 줄은 꼭 알려 줘요
+    if (!/체크인|체크아웃|입실|퇴실/.test(reply.text)) {
+      const camp = at > 0 ? campByRank(reply.state, at) : undefined;
+      const found = camp ? checkInOut(camp) : null;
+      reply.text += found
+        ? `\n${camp!.facltNm}의 소개글에는 ${found}로 적혀 있어요. ${io.join('·').replace(/ 가능 여부/g, '')}이 되는지는 그날 예약에 따라 달라서 숙소에 물어봐야 해요.`
+        : `\n${io.join('·').replace(/ 가능 여부/g, '')}은 공공데이터에 없어서 숙소에 물어봐야 해요.`;
+    }
+    if (at > 0) {
+      const ask = `${at}번 숙소에 문의 메시지 써 줘`;
+      reply.chips = [ask, ...reply.chips.filter((c) => c !== ask && !/문의/.test(c))];
+    }
+  }
   // 상세를 보여 줬으면 그곳을 "지금 이야기 중인 캠핑장"으로 기억하고, 새 검색 결과가 나오면 잊어요
   if (reply.detail) reply.state = { ...reply.state, focusId: reply.detail.id };
   else if (reply.kind === 'result' && reply.state.focusId) reply.state = { ...reply.state, focusId: undefined };
@@ -799,6 +857,11 @@ export async function runAgent(text: string, prevIn: AgentState, places?: Places
   // 결과에 자동 확인 가능한 곳이 있으면 "확인 가능한 곳만 빈자리 확인" 버튼을 맨 앞에 둬요
   if (reply.rows?.some((r) => r.liveCheck) && !chips.includes(LIVE_ALL)) {
     chips = [LIVE_ALL, ...chips.filter((c) => !/빈자리/.test(c))].slice(0, 5);
+  }
+  // 다음 순위가 더 있으면 "다음 10곳 더 보기"는 꼭 남겨요 (에이전트가 고른 버튼이어도)
+  if (reply.kind === 'result' && reply.hasMore && !chips.includes(MORE)) {
+    const at = chips[0] === LIVE_ALL ? 1 : 0;
+    chips = [...chips.slice(0, at), MORE, ...chips.slice(at)].slice(0, 5);
   }
   // 같이 둘 수 없는 조건이 함께 들어오면 짚어 줘요 (반려견과 함께 + 반려동물 없는 곳)
   if (reply.kind === 'result' && reply.state.pet && reply.state.conds.some((c) => c.key === 'nopet')) {
@@ -881,6 +944,34 @@ async function runAgentInner(text: string, prevIn: AgentState, places?: Places):
   if (LIVE_ALL_RE.test(text) && prev.lastIds?.length) {
     const p = parse(text, prev, regions());
     return liveAll({ ...prev, ...(p.state.checkIn ? { checkIn: p.state.checkIn, nights: p.state.nights ?? 1, dateLabel: p.state.dateLabel, season: p.state.season } : {}) });
+  }
+  // "다음 10곳 더 보기": 조건은 그대로 두고 다음 순위 묶음을 새 결과(새 탭)로 보여 줘요. 긴 문장은 조건 변경일 수 있어서 에이전트에 맡겨요
+  if (MORE_RE.test(text) && text.trim().length <= 16 && prev.lastIds?.length) {
+    const state: AgentState = { ...prev, page: (prev.page ?? 0) + 1 };
+    const r = searchOf(state, true);
+    if (!r.rows.length) {
+      return { kind: 'message', text: `조건에 맞는 곳은 ${r.total.toLocaleString()}곳이라 앞에서 보여 드린 게 전부예요.`, state: prev, chips: ['결과 목록 다시 보기'], engine: 'agent' };
+    }
+    markPending(r.rows);
+    const from = r.rows[0].rank;
+    const to = r.rows[r.rows.length - 1].rank;
+    return {
+      kind: 'result',
+      text: estimateNote(state, r.rows, `같은 조건으로 ${from}~${to}위를 보여 드릴게요. 조건에 맞는 ${r.total.toLocaleString()}곳 중 ${from - 1}곳 다음 순서예요.`),
+      state,
+      understood: describe(state),
+      stages: r.stages,
+      columns: r.columns,
+      rows: r.rows,
+      total: r.total,
+      dropped: [],
+      relax: [],
+      page: state.page,
+      hasMore: r.hasMore,
+      chips: chipsFor(state, r.rows, 0, r.hasMore),
+      engine: 'agent',
+      trace: [{ tool: 'search_camps', label: '숙소 탐색', reason: `조건은 그대로 두고 ${from}~${to}위를 이어서 보여 줘요` }],
+    };
   }
   // 결과 표의 행·버튼으로 들어온 "N번 자세히 보기"는 Gemini를 거치지 않고 바로 상세를 열어요.
   // 상세 화면은 원래 데이터로 만들기 때문에 결과는 같고, 빠르고 무료 한도도 아껴요. 자유 질문("1번 화장실은 어때?")은 에이전트가 처리해요.
@@ -1006,7 +1097,8 @@ export async function searchReply(state: AgentState, lead = ''): Promise<AgentRe
     dropped: r.dropped,
     relax,
     extras,
-    chips: relax.length ? relax.slice(0, 3).map((x) => x.label) : chipsFor(state, r.rows, relax.length),
+    hasMore: r.hasMore,
+    chips: relax.length ? relax.slice(0, 3).map((x) => x.label) : chipsFor(state, r.rows, relax.length, r.hasMore),
   };
 }
 

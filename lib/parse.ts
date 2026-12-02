@@ -76,6 +76,8 @@ const RULES: Rule[] = [
   { re: /노\s*키즈|아이\s*없는\s*(곳|캠핑)|성인\s*전용|어른만/, key: 'nokids', label: '노키즈존', kind: 'filter' },
   { re: /불멍|화로대\s*(사용|가능|되는|개별)|개별\s*화로/, key: 'brazier', label: '개별 화로대(불멍)', kind: 'filter' },
   { re: /조용/, key: 'judge:조용함', label: '조용함', kind: 'judge' },
+  { re: /얼리\s*체크인|빠른\s*체크인|일찍\s*(입실|체크인)|조기\s*입실/, key: 'judge:얼리 체크인', label: '얼리 체크인', kind: 'judge' },
+  { re: /레이트\s*체크아웃|늦은\s*(체크아웃|퇴실)|늦게\s*(퇴실|체크아웃)|퇴실\s*연장/, key: 'judge:레이트 체크아웃', label: '레이트 체크아웃', kind: 'judge' },
   { re: /뷰|전망|경치/, key: 'judge:전망', label: '전망', kind: 'judge' },
   { re: /그늘/, key: 'judge:그늘', label: '그늘', kind: 'judge' },
   { re: /간격|널찍|넓은\s*사이트|프라이빗/, key: 'judge:사이트 간격 넓음', label: '사이트 간격 넓음', kind: 'judge' },

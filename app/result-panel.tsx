@@ -59,6 +59,8 @@ export function ResultPanel({
   prev,
   detail,
   detailTabs = [],
+  pageTabs,
+  onPickPage,
   onPickDetail,
   onCloseDetail,
   tab,
@@ -71,6 +73,8 @@ export function ResultPanel({
   prev?: AgentReply;
   detail?: AgentReply;
   detailTabs?: { id: number; name: string }[]; // 이 대화에서 상세 보기한 숙소들 (탭으로 오가기)
+  pageTabs?: { id: number; label: string; active: boolean }[]; // 같은 검색의 순위 묶음 (1~10, 11~20…)
+  onPickPage?: (id: number) => void;
   onPickDetail?: (id: number) => void;
   onCloseDetail?: (id: number) => void;
   tab: PanelTab;
@@ -135,7 +139,17 @@ export function ResultPanel({
       <div className={`relative flex items-center gap-1 border-b border-stone-200 bg-white px-3 ${sheet ? 'pb-2 pt-4' : 'py-2'}`}>
         {sheet && <span className="absolute left-1/2 top-1.5 h-1 w-10 -translate-x-1/2 rounded-full bg-stone-300" aria-hidden />}
 {/* 이름으로 상세만 물어본 대화처럼 추천 후보가 없으면 탭을 숨겨요 */}
-        {result?.rows?.length ? (
+        {result?.rows?.length && pageTabs ? (
+          pageTabs.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => onPickPage?.(p.id)}
+              className={`shrink-0 rounded-md px-2.5 py-1.5 text-sm ${p.active && !showDetail && !showExtras ? 'bg-stone-100 font-semibold text-stone-900' : 'text-stone-500 hover:text-stone-800'}`}
+            >
+              추천 후보 {p.label}
+            </button>
+          ))
+        ) : result?.rows?.length ? (
         <button
             onClick={() => setTab('results')}
             disabled={!result}

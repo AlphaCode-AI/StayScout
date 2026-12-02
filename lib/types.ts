@@ -40,6 +40,8 @@ export interface AgentState {
   focusId?: string; // 방금 상세를 본 캠핑장 ("반려동물 가능해?" 같은 후속 질문의 대상)
   wantLive?: boolean; // 빈자리 확인을 부탁했어요 → 자동 확인되는 곳을 순위에서 앞에
   pendingAvailability?: number; // 빈자리 확인 중 날짜를 물어본 숙소 번호 (다음 답이 날짜면 이어서 확인)
+  extraAsks?: string[]; // 공공데이터로 알 수 없어서 숙소에 물어볼 것 (얼리 체크인 등). 문의 메시지에 넣어요
+  page?: number; // 지금 보는 결과 묶음 (0이면 1~10위, 1이면 11~20위). lastIds는 1위부터 이 묶음까지 이어서 담아요
 }
 
 export interface Stage {
@@ -120,6 +122,8 @@ export interface AgentReply {
   availabilities?: Availability[]; // 여러 곳을 한꺼번에 확인했을 때
   extras?: ExtraPlace[]; // 고캠핑에 없는 캠핑장 (카카오 장소 검색)
   dropped?: Dropped[]; // 이전 결과에 있었는데 이번에 빠진 곳
+  page?: number; // "다음 10곳 더 보기"로 받은 결과면 1 이상 (같은 검색의 다음 순위 묶음)
+  hasMore?: boolean; // 같은 조건으로 다음 10곳이 더 있어요
   engine?: 'agent' | 'gemini' | 'rules';
   trace?: TraceStep[];
 }

@@ -551,6 +551,28 @@ function quote(c: Camp, re: RegExp) {
 }
 
 /**
+ * 입실·퇴실 시간과 얼리 체크인·레이트 체크아웃 언급을 소개글에서 찾아요. 공공데이터에 따로 항목이 없어서 소개글에 적힌 곳만 나와요.
+ * 없으면 null (숙소에 물어봐야 해요).
+ */
+export function checkInOut(c: Camp): string | null {
+  const text = [c.featureNm, c.lineIntro, c.intro, c.tooltip, c.posblFcltyEtc].filter(Boolean).join(' ').replace(/\s+/g, ' ');
+  const time = (word: string) => {
+    const m = new RegExp(`${word}\\s*(?:시간)?\\s*[:：은는/]?\\s*(오전|오후)?\\s*(\\d{1,2})\\s*(?::|시)\\s*(\\d{2})?`).exec(text);
+    if (!m) return null;
+    let h = Number(m[2]);
+    // "입실 2시"처럼 오전·오후 없이 쓴 작은 숫자는 오후예요 (새벽 입퇴실은 없어요)
+    if ((m[1] === '오후' || (!m[1] && h < 8)) && h < 12) h += 12;
+    if (h > 24) return null;
+    return `${String(h).padStart(2, '0')}:${m[3] ?? '00'}`;
+  };
+  const inT = time('(?:입실|체크인)');
+  const outT = time('(?:퇴실|체크아웃)');
+  const note = quote(c, /(얼리\s*체크인|레이트\s*체크아웃|조기\s*입실|늦은\s*퇴실|연장\s*퇴실|퇴실\s*연장|입실\s*연장|입퇴실[^.]{0,20}(여유|조정|협의))/);
+  const parts = [inT && `입실 ${inT}`, outT && `퇴실 ${outT}`, note && `소개글: ${note}`].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
+}
+
+/**
  * 개인화장실. 글램핑·카라반은 객실 내부시설 데이터가 있고,
  * 오토캠핑은 "개별 화장실·샤워실이 딸린 사이트"가 소개글에만 적혀 있어서 그 문구로 추정해요.
  * (일부 사이트만이거나 추가 요금인 경우가 있어서 문구는 "확인됨"이 아니라 "추정"이에요)
@@ -702,7 +724,17 @@ function bbq(c: Camp): { v: Verdict; text: string } {
   return { v: 'unknown', text: '바비큐·화로대 정보 없음' };
 }
 
+/** 얼리 체크인·레이트 체크아웃: 소개글에 언급이 있으면 추정, 없으면 확인 필요 (공공데이터에 항목이 없어서 "안 됨"은 없어요) */
+function inOutJudge(c: Camp, re: RegExp): { v: Verdict; text: string } {
+  const q = quote(c, re);
+  if (q) return { v: 'likely', text: q };
+  const t = checkInOut(c);
+  return { v: 'unknown', text: t ? `${t} (일찍·늦게는 숙소 문의)` : '입퇴실 정보 없음 (숙소 문의)' };
+}
+
 function judge(label: string, c: Camp): { v: Verdict; text: string } {
+  if (/얼리|일찍|조기|빠른/.test(label)) return inOutJudge(c, /(얼리\s*체크인|조기\s*입실|빠른\s*입실|일찍\s*입실|입퇴실[^.]{0,20}(여유|조정|협의))/);
+  if (/레이트|늦은|늦게|연장/.test(label)) return inOutJudge(c, /(레이트\s*체크아웃|퇴실\s*연장|연장\s*퇴실|늦은\s*퇴실|입퇴실[^.]{0,20}(여유|조정|협의))/);
   if (/간격|넓|널찍|프라이빗/.test(label)) return spacing(c);
   if (/조용|한적|고요|힐링|쉬/.test(label)) return quiet(c);
   if (/바비큐|바베큐|그릴/.test(label)) return bbq(c);
