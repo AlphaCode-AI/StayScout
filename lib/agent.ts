@@ -708,6 +708,8 @@ export function searchOf(state: AgentState, more = false) {
     extraSource: c.source,
     ...freshness(c),
     image: c.firstImageUrl || undefined,
+    lat: Number(c.mapY) || undefined,
+    lng: Number(c.mapX) || undefined,
   }));
   // 앞 묶음 번호(1~10번)도 그대로 쓸 수 있게 1위부터 이어서 담아요. 앞 묶음은 길찾기로 순서가 바뀌었을 수 있어서 직전 상태를 써요
   const head = offset ? (prevIds.length >= offset ? prevIds.slice(0, offset) : all.slice(0, offset).map((x) => x.c.contentId)) : [];
@@ -838,6 +840,11 @@ export async function runAgent(text: string, prevIn: AgentState, places?: Places
   }
   // 상세를 보여 줬으면 그곳을 "지금 이야기 중인 캠핑장"으로 기억하고, 새 검색 결과가 나오면 잊어요
   if (reply.detail) reply.state = { ...reply.state, focusId: reply.detail.id };
+  // 결과 지도에 찍을 출발지 (우리 집·현재 위치는 저장된 좌표, 도시 이름은 도시 좌표)
+  if (reply.rows?.length && reply.state.origin) {
+    const o = reply.state.originCoords ?? originCoords(reply.state.origin);
+    if (o) reply.originPoint = { name: reply.state.origin, lat: o[0], lng: o[1] };
+  }
   else if (reply.kind === 'result' && reply.state.focusId) reply.state = { ...reply.state, focusId: undefined };
   // "찾아서 빈자리까지 확인해 줘"처럼 한 번에 부탁했는데 에이전트가 빈자리를 안 봤으면, 자동 확인되는 곳의 빈자리를 같은 답에서 확인해요
   if (reply.kind === 'result' && /빈자리|남은\s*자리|잔여|자리\s*(있|남)/.test(text) && /확인|있는지|있어|있나|있을까|남았|남아|볼\s*수|되나|돼\?/.test(text) && reply.state.checkIn && reply.rows?.some((r) => r.liveCheck) && !reply.availability && !reply.trace?.some((t) => t.tool === 'check_availability')) {

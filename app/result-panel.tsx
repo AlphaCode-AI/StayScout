@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AgentReply } from '@/lib/types';
 import { DetailView, ExtraView, ResultTable, type RankChanges } from './components';
+import { ResultMap } from './result-map';
 
 /** 이전 결과와 비교한 순위 변화 (이전에 없던 곳은 NEW) */
 export function rankChanges(cur?: AgentReply, prev?: AgentReply): RankChanges | undefined {
@@ -52,7 +53,7 @@ function DiffLine({ cur, prev }: { cur: AgentReply; prev?: AgentReply }) {
   );
 }
 
-export type PanelTab = 'results' | 'detail' | 'extras';
+export type PanelTab = 'results' | 'detail' | 'extras' | 'map';
 
 export function ResultPanel({
   result,
@@ -86,6 +87,7 @@ export function ResultPanel({
   const showDetail = tab === 'detail' && detail?.detail;
   const extras = result?.extras ?? [];
   const showExtras = tab === 'extras' && extras.length > 0;
+  const showMap = tab === 'map' && !!result?.rows?.length;
   // 패널 폭에 맞춰 표/카드를 골라요: 충분히 넓으면 조건별 열이 있는 표, 좁으면 카드
   const box = useRef<HTMLDivElement>(null);
   const [roomy, setRoomy] = useState(false);
@@ -144,7 +146,7 @@ export function ResultPanel({
             <button
               key={p.id}
               onClick={() => onPickPage?.(p.id)}
-              className={`shrink-0 rounded-md px-2.5 py-1.5 text-sm ${p.active && !showDetail && !showExtras ? 'bg-stone-100 font-semibold text-stone-900' : 'text-stone-500 hover:text-stone-800'}`}
+              className={`shrink-0 rounded-md px-2.5 py-1.5 text-sm ${p.active && !showDetail && !showExtras && !showMap ? 'bg-stone-100 font-semibold text-stone-900' : 'text-stone-500 hover:text-stone-800'}`}
             >
               추천 후보 {p.label}
             </button>
@@ -153,9 +155,18 @@ export function ResultPanel({
         <button
             onClick={() => setTab('results')}
             disabled={!result}
-            className={`rounded-md px-2.5 py-1.5 text-sm ${!showDetail && !showExtras ? 'bg-stone-100 font-semibold text-stone-900' : 'text-stone-500 hover:text-stone-800'} disabled:opacity-40`}
+            className={`rounded-md px-2.5 py-1.5 text-sm ${!showDetail && !showExtras && !showMap ? 'bg-stone-100 font-semibold text-stone-900' : 'text-stone-500 hover:text-stone-800'} disabled:opacity-40`}
           >
             추천 후보{result?.rows ? ` ${result.rows.length}` : ''}
+          </button>
+        ) : null}
+        {result?.rows?.length ? (
+          <button
+            onClick={() => setTab('map')}
+            title="추천 후보와 출발지를 지도에서 보기"
+            className={`shrink-0 rounded-md px-2.5 py-1.5 text-sm ${showMap ? 'bg-stone-100 font-semibold text-stone-900' : 'text-stone-500 hover:text-stone-800'}`}
+          >
+            지도
           </button>
         ) : null}
         {extras.length > 0 && (
@@ -196,7 +207,9 @@ export function ResultPanel({
         </button>
       </div>
 
-      {result?.rows && result.columns && !showDetail && !showExtras ? (
+      {showMap ? (
+        <ResultMap rows={result!.rows!} origin={result!.originPoint} originName={result!.state.origin} originCoords={result!.state.originCoords} onAsk={onAsk} />
+      ) : result?.rows && result.columns && !showDetail && !showExtras ? (
         // 결과는 패널을 꽉 채우고 목록 하나만 스크롤해요 (넓으면 표, 좁으면 카드)
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="shrink-0 space-y-2 border-b border-stone-200 p-3 empty:hidden">{resultTop}</div>

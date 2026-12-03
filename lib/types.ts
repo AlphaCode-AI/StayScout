@@ -71,6 +71,8 @@ export interface Row {
   liveCheck?: boolean; // 빈자리 자동 확인 가능한 예약처
   extraSource?: string; // 고캠핑 외 출처에서 추가된 곳이면 출처 이름
   image?: string;
+  lat?: number; // 지도 핀 위치
+  lng?: number;
   asOf?: string; // 고캠핑 정보 갱신일 (YYYY-MM)
   stale?: boolean; // 갱신한 지 1년이 넘음 → 예약처·이름이 바뀌었을 수 있음
   place?: { name: string; phone?: string; url: string; renamed: boolean }; // 카카오맵의 지금 정보
@@ -122,6 +124,7 @@ export interface AgentReply {
   availabilities?: Availability[]; // 여러 곳을 한꺼번에 확인했을 때
   extras?: ExtraPlace[]; // 고캠핑에 없는 캠핑장 (카카오 장소 검색)
   dropped?: Dropped[]; // 이전 결과에 있었는데 이번에 빠진 곳
+  originPoint?: { name: string; lat: number; lng: number }; // 지도에 찍을 출발지
   page?: number; // "다음 10곳 더 보기"로 받은 결과면 1 이상 (같은 검색의 다음 순위 묶음)
   hasMore?: boolean; // 같은 조건으로 다음 10곳이 더 있어요
   engine?: 'agent' | 'gemini' | 'rules';
