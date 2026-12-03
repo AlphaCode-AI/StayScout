@@ -351,15 +351,16 @@ export async function runAgentLoop(text: string, prev: AgentState, places?: Plac
       generationConfig: { temperature: 0 },
     };
     let data: { candidates?: { content?: { role: string; parts: Part[] } }[] } | null = null;
-    if (model) data = await generate(model, body);
-    else {
-      // 첫 호출에서 쓸 수 있는 모델을 정하고, 이번 턴은 같은 모델로 끝까지 가요.
-      for (const m of AGENT_MODELS) {
-        data = await generate(m, body);
-        if (data) {
-          model = m;
-          break;
-        }
+    // 지금 모델로 먼저 부르고, 한도(429) 등으로 실패하면 기다리지 않고 다음 모델로 바꿔 이어 가요.
+    // 그때까지의 대화와 도구 결과는 그대로 넘겨요. 모든 모델이 실패할 때만 기본 처리로 넘어가요.
+    const cur: (typeof AGENT_MODELS)[number] | null = model;
+    const order: (typeof AGENT_MODELS)[number][] = cur ? [cur, ...AGENT_MODELS.filter((x) => x.name !== cur.name)] : AGENT_MODELS;
+    for (const m of order) {
+      data = await generate(m, body);
+      if (data) {
+        if (model && m.name !== model.name) console.warn(`[agent] ${step + 1}단계에서 ${model.name} → ${m.name}로 바꿔 이어 가요`);
+        model = m;
+        break;
       }
     }
     const content = data?.candidates?.[0]?.content;

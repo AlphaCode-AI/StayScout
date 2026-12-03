@@ -7,6 +7,8 @@ export type Msg = { id: number; role: 'user'; text: string } | { id: number; rol
 export interface Conversation {
   id: string;
   title: string;
+  pinned?: boolean; // 맨 위에 고정 (자동으로 지우지 않아요)
+  customTitle?: string; // 사용자가 직접 바꾼 이름 (있으면 자동 제목 대신 써요)
   summary: string;
   updatedAt: number;
   msgs: Msg[];
@@ -21,19 +23,27 @@ export function loadConversations(): Conversation[] {
   try {
     const raw = localStorage.getItem(KEY);
     const list = raw ? (JSON.parse(raw) as Conversation[]) : [];
-    return Array.isArray(list) ? list.sort((a, b) => b.updatedAt - a.updatedAt) : [];
+    // 요약 줄(지역·곳 수)은 불러올 때 다시 만들어요. 표시 방식을 고치면 예전 대화에도 바로 반영돼요
+    if (Array.isArray(list)) for (const c of list) c.summary = summarize(c.msgs).summary || c.summary;
+    return Array.isArray(list) ? list.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt) : [];
   } catch {
     return [];
   }
 }
 
+/** 고정한 대화는 모두 남기고, 나머지는 최근 것부터 n개까지만 남겨요 */
+function trim(list: Conversation[], n: number) {
+  let left = n;
+  return list.filter((c) => c.pinned || left-- > 0);
+}
+
 export function saveConversations(list: Conversation[]) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(list.slice(0, MAX)));
+    localStorage.setItem(KEY, JSON.stringify(trim(list, MAX)));
   } catch {
-    // 저장 공간이 부족하면 오래된 대화부터 줄여서 다시 시도해요.
+    // 저장 공간이 부족하면 오래된 대화부터 줄여서 다시 시도해요 (고정한 대화는 남겨요)
     try {
-      localStorage.setItem(KEY, JSON.stringify(list.slice(0, 10)));
+      localStorage.setItem(KEY, JSON.stringify(trim(list, 10)));
     } catch {
       /* 저장하지 못해도 화면 동작에는 영향 없음 */
     }
@@ -52,7 +62,8 @@ export function summarize(msgs: Msg[]): { title: string; summary: string } {
   }
   const s = lastResult.reply.state;
   const place = s.regions.length
-    ? s.regions.map((r) => r.replace(/(특별자치도|특별시|광역시|시|군)$/, '')).join('·')
+    ? // 예전 대화에 "충청북도·충북"처럼 같은 도가 두 이름으로 들어간 경우도 하나로 보여 줘요
+      [...new Set(s.regions.map((r) => r.replace(/^(충청|전라|경상)(북|남)도$/, (_, a: string, b: string) => `${a[0]}${b}`).replace(/(특별자치도|특별시|광역시|시|군)$/, '')))].join('·')
     : s.origin && s.maxMinutes
       ? `${s.origin}에서 ${Math.round((s.maxMinutes / 60) * 10) / 10}시간`
       : '전국';

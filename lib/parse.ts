@@ -2,7 +2,7 @@
  * 규칙 기반 조건 해석기.
  * LLM을 연결하기 전까지 쓰는 임시 버전이에요. 같은 AgentState를 돌려주도록 LLM 해석기로 갈아 끼우면 나머지는 그대로 동작해요.
  */
-import { SLOT_LABEL, slotOf, ORIGINS, PROVINCES, seasonOf } from './data';
+import { SLOT_LABEL, slotOf, ORIGINS, PROVINCES, seasonOf, shortProvince } from './data';
 import type { AgentState, Cond, CondKind } from './types';
 
 interface Rule {
@@ -222,9 +222,10 @@ export function parse(text: string, prev: AgentState, regionNames: string[], tod
     if (t.includes(short) && !state.regions.includes(full)) state.regions.push(full);
   }
   for (const p of Object.keys(PROVINCES)) {
-    if (new RegExp(`${p}(도|특별|$|\\s|에|쪽|권)`).test(t) && !state.regions.includes(p) && p !== originHit) {
+    const sp = shortProvince(p);
+    if (new RegExp(`${p}(도|특별|$|\\s|에|쪽|권)`).test(t) && !state.regions.includes(sp) && p !== originHit) {
       // 시·군 이름에 포함된 경우(예: 경기 광주)는 시·도도 함께 넣어도 무방
-      state.regions.push(p);
+      state.regions.push(sp);
     }
   }
 

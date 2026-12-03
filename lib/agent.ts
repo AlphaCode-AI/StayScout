@@ -957,7 +957,7 @@ async function runAgentInner(text: string, prevIn: AgentState, places?: Places):
     const to = r.rows[r.rows.length - 1].rank;
     return {
       kind: 'result',
-      text: estimateNote(state, r.rows, `같은 조건으로 ${from}~${to}위를 보여 드릴게요. 조건에 맞는 ${r.total.toLocaleString()}곳 중 ${from - 1}곳 다음 순서예요.`),
+      text: estimateNote(state, r.rows, `같은 조건으로 ${from}~${to}위를 보여 드릴게요. 후보 ${r.total.toLocaleString()}곳 중 ${from - 1}위 다음 순서예요.${r.mustOk < from ? ' 필수 조건이 확인된 곳은 앞에서 다 보여 드려서, 여기부터는 "확인 필요"가 섞인 곳이에요.' : ''}`),
       state,
       understood: describe(state),
       stages: r.stages,

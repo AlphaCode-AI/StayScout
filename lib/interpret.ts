@@ -1,4 +1,4 @@
-import { PROVINCES, seasonOf } from './data';
+import { PROVINCES, seasonOf, shortProvince } from './data';
 import { interpretWithGemini, type LlmResult } from './llm';
 import { normalizeCategory, parse, ruleFor, switchTypes, type Command } from './parse';
 import type { AgentState, Cond, Places } from './types';
@@ -37,7 +37,7 @@ function normalizeRegions(names: string[], regionNames: string[]) {
     const prov = Object.keys(PROVINCES).find((p) => p === r || strip(p) === r);
     const sig = regionNames.find((g) => strip(g) === r);
     if (sig) out.push(sig);
-    else if (prov) out.push(prov);
+    else if (prov) out.push(shortProvince(prov));
   }
   return [...new Set(out)];
 }

@@ -222,6 +222,13 @@ export function originCoords(name?: string): [number, number] | undefined {
   return [hits.reduce((a, c) => a + Number(c.mapY), 0) / hits.length, hits.reduce((a, c) => a + Number(c.mapX), 0) / hits.length];
 }
 
+/** 시·도 이름을 짧은 쪽으로 맞춰요 (충청북도 → 충북). 같은 도가 두 이름으로 두 번 들어가지 않게 해요 */
+export function shortProvince(p: string) {
+  if (p.length <= 2 || !PROVINCES[p]) return p;
+  const v = PROVINCES[p].join();
+  return Object.keys(PROVINCES).find((k) => k.length === 2 && PROVINCES[k].join() === v) ?? p;
+}
+
 /** 시·도 별칭 → doNm 값들 */
 export const PROVINCES: Record<string, string[]> = {
   서울: ['서울특별시'],
